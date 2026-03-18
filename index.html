@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Royal Velvet Casino — Multijoueur</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,400&family=Cinzel:wght@400;700&family=Raleway:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+:root{--gold:#c9a84c;--gold-light:#e8c96a;--gold-dark:#8b6914;--deep-green:#0a1f14;--felt:#0d3320;--felt-light:#155232;--card-bg:#faf5eb;--text:#f0e6cc;--text-dim:#9a8a6a;}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Raleway',sans-serif;background:var(--deep-green);color:var(--text);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1rem;}
+body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(45deg,transparent,transparent 40px,rgba(201,168,76,.015) 40px,rgba(201,168,76,.015) 41px);pointer-events:none;z-index:0;}
+
+/* ── SCREENS ── */
+.screen{display:none;position:relative;z-index:1;width:100%;max-width:520px;text-align:center;}
+.screen.active{display:flex;flex-direction:column;align-items:center;gap:1rem;}
+
+.logo{font-family:'Cinzel',serif;font-size:clamp(2rem,7vw,3.5rem);font-weight:700;background:linear-gradient(135deg,var(--gold-dark),var(--gold-light),var(--gold-dark));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;letter-spacing:.15em;filter:drop-shadow(0 0 20px rgba(201,168,76,.25));}
+.subtitle{font-family:'Cormorant Garamond',serif;color:var(--text-dim);letter-spacing:.3em;font-size:.95rem;}
+.divider{width:200px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);}
+
+/* ── PANEL ── */
+.panel{background:rgba(201,168,76,.04);border:1px solid rgba(201,168,76,.2);border-radius:6px;padding:1.8rem 2rem;width:100%;}
+.panel-title{font-family:'Cinzel',serif;font-size:.85rem;letter-spacing:.25em;color:var(--gold);margin-bottom:1.2rem;text-transform:uppercase;}
+
+/* ── INPUTS ── */
+.field{display:flex;flex-direction:column;gap:.4rem;margin-bottom:.9rem;text-align:left;}
+.field label{font-size:.65rem;letter-spacing:.18em;color:var(--text-dim);font-family:'Raleway',sans-serif;text-transform:uppercase;}
+.field input{background:rgba(0,0,0,.4);border:1px solid rgba(201,168,76,.3);border-radius:3px;color:var(--gold);font-family:'Cinzel',serif;font-size:1rem;padding:.55rem .8rem;outline:none;width:100%;transition:border-color .2s;}
+.field input:focus{border-color:var(--gold);box-shadow:0 0 12px rgba(201,168,76,.12);}
+.field input::placeholder{color:rgba(201,168,76,.3);font-size:.8rem;}
+
+/* ── BUTTONS ── */
+.btn{font-family:'Cinzel',serif;font-size:.72rem;letter-spacing:.12em;padding:.65rem 1.4rem;border:1px solid;border-radius:2px;cursor:pointer;transition:all .2s;text-transform:uppercase;width:100%;}
+.btn-gold{background:linear-gradient(135deg,var(--gold-dark),var(--gold));border-color:var(--gold);color:#0a1f14;}
+.btn-gold:hover{background:linear-gradient(135deg,var(--gold),var(--gold-light));box-shadow:0 0 20px rgba(201,168,76,.3);}
+.btn-outline{background:transparent;border-color:rgba(201,168,76,.4);color:var(--gold);}
+.btn-outline:hover{border-color:var(--gold);background:rgba(201,168,76,.08);}
+.btn-red{background:rgba(192,57,43,.12);border-color:rgba(192,57,43,.55);color:#e74c3c;}
+.btn-red:hover{background:rgba(192,57,43,.28);}
+.btn-sm{padding:.4rem .9rem;font-size:.62rem;width:auto;}
+.btn:disabled{opacity:.3;cursor:not-allowed;}
+.btn-row{display:flex;gap:.6rem;width:100%;}
+.btn-row .btn{flex:1;}
+
+/* ── OR DIVIDER ── */
+.or{display:flex;align-items:center;gap:.75rem;width:100%;color:var(--text-dim);font-size:.68rem;letter-spacing:.2em;}
+.or::before,.or::after{content:'';flex:1;height:1px;background:rgba(201,168,76,.15);}
+
+/* ── CODE DISPLAY ── */
+.code-box{font-family:'Cinzel',serif;font-size:2.8rem;letter-spacing:.4em;color:var(--gold);background:rgba(0,0,0,.4);border:1px solid rgba(201,168,76,.3);border-radius:4px;padding:.6rem 1.4rem;margin:.5rem 0;cursor:pointer;transition:background .2s;position:relative;}
+.code-box:hover{background:rgba(201,168,76,.08);}
+.code-copy-hint{font-size:.6rem;color:var(--text-dim);letter-spacing:.15em;}
+
+/* ── PLAYERS LIST ── */
+.players-list{width:100%;display:flex;flex-direction:column;gap:.5rem;}
+.player-row{display:flex;align-items:center;justify-content:space-between;background:rgba(0,0,0,.3);border:1px solid rgba(201,168,76,.12);border-radius:4px;padding:.55rem .9rem;}
+.player-name{font-family:'Cinzel',serif;font-size:.78rem;color:var(--text);}
+.player-badge{font-size:.58rem;color:var(--text-dim);letter-spacing:.1em;}
+.player-status{font-size:.62rem;padding:.2rem .5rem;border-radius:2px;font-family:'Cinzel',serif;letter-spacing:.07em;}
+.st-waiting{color:var(--text-dim);border:1px solid rgba(201,168,76,.15);}
+.st-ready{color:#2ecc71;border:1px solid rgba(46,204,113,.3);}
+.st-playing{color:var(--gold);border:1px solid rgba(201,168,76,.3);}
+.st-done{color:#95a5a6;border:1px solid rgba(149,165,166,.2);}
+.st-folded{color:#e74c3c;border:1px solid rgba(231,76,60,.2);}
+
+/* ── GAME TABLE ── */
+#game-screen{max-width:900px;}
+.table-wrap{background:radial-gradient(ellipse at center,var(--felt-light) 0%,var(--felt) 70%,#091a0f 100%);border-radius:50% 50% 10px 10px / 28% 28% 8px 8px;border:8px solid var(--gold-dark);box-shadow:0 0 0 2px rgba(201,168,76,.1),0 20px 60px rgba(0,0,0,.8),inset 0 2px 4px rgba(255,255,255,.04);padding:1.8rem 2.5rem;width:100%;position:relative;}
+.table-wrap::after{content:'BLACKJACK MULTIJOUEUR';position:absolute;top:.9rem;left:50%;transform:translateX(-50%);font-family:'Cinzel',serif;font-size:.55rem;color:rgba(201,168,76,.2);letter-spacing:.5em;white-space:nowrap;}
+.sec-label{font-family:'Cormorant Garamond',serif;font-size:.75rem;color:rgba(201,168,76,.4);letter-spacing:.28em;text-transform:uppercase;text-align:center;margin-bottom:.3rem;}
+.score-badge{display:block;width:fit-content;background:rgba(0,0,0,.5);border:1px solid rgba(201,168,76,.28);border-radius:20px;padding:.18rem .75rem;font-family:'Cinzel',serif;font-size:.82rem;color:var(--gold);margin:.2rem auto;text-align:center;}
+.cards-row{display:flex;justify-content:center;gap:.45rem;min-height:98px;align-items:center;flex-wrap:wrap;margin:.3rem 0;}
+.bj-divider{border:none;height:1px;background:linear-gradient(90deg,transparent,rgba(201,168,76,.28),transparent);margin:.5rem 0;}
+.msg-box{text-align:center;padding:.6rem;font-family:'Cinzel',serif;font-size:.9rem;letter-spacing:.08em;min-height:2.8rem;display:flex;align-items:center;justify-content:center;}
+.msg-win{color:var(--gold-light);}
+.msg-lose{color:#e74c3c;}
+.msg-push{color:#95a5a6;}
+.msg-info{color:var(--text-dim);}
+
+/* ── PLAYERS ROW ── */
+.mp-players{display:flex;gap:.65rem;flex-wrap:wrap;justify-content:center;margin-top:.8rem;width:100%;}
+.mp-player{background:rgba(0,0,0,.4);border:1px solid rgba(201,168,76,.14);border-radius:6px;padding:.65rem;text-align:center;flex:1;min-width:130px;max-width:200px;transition:border-color .3s,box-shadow .3s;}
+.mp-player.active{border-color:var(--gold);box-shadow:0 0 16px rgba(201,168,76,.2);}
+.mp-player.is-me{border-color:rgba(46,204,113,.35);}
+.mp-player.is-me.active{border-color:#2ecc71;box-shadow:0 0 16px rgba(46,204,113,.25);}
+.mp-player.busted{opacity:.4;}
+.mp-pname{font-family:'Cinzel',serif;font-size:.62rem;color:var(--text-dim);letter-spacing:.1em;margin-bottom:.2rem;}
+.mp-pstack{font-family:'Cormorant Garamond',serif;font-size:1rem;color:var(--gold);}
+.mp-pcards{display:flex;gap:.2rem;justify-content:center;margin:.35rem 0;min-height:73px;align-items:center;flex-wrap:wrap;}
+.mp-pbet{font-size:.6rem;color:#e8c96a;min-height:.85rem;font-family:'Raleway',sans-serif;}
+.mp-presult{font-family:'Cinzel',serif;font-size:.7rem;margin-top:.2rem;min-height:1.1rem;}
+
+/* ── CARDS ── */
+.card{width:50px;height:73px;background:var(--card-bg);border-radius:6px;display:flex;flex-direction:column;justify-content:space-between;padding:4px 5px;box-shadow:2px 4px 10px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7);font-family:'Cormorant Garamond',serif;animation:dealCard .25s ease-out;}
+@keyframes dealCard{from{transform:translateY(-15px) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.card.red{color:#c0392b;}
+.card.black{color:#1a1a1a;}
+.card .top{font-size:.65rem;line-height:1;font-weight:700;}
+.card .mid{text-align:center;font-size:1.1rem;line-height:1;}
+.card .bot{font-size:.65rem;line-height:1;font-weight:700;transform:rotate(180deg);align-self:flex-end;}
+.card.hidden{background:repeating-linear-gradient(45deg,#0a2e1c,#0a2e1c 3px,#0f4428 3px,#0f4428 6px);box-shadow:2px 4px 10px rgba(0,0,0,.5),inset 0 0 0 3px rgba(201,168,76,.12);color:transparent;}
+
+/* ── BET CONTROLS ── */
+.bet-section{width:100%;background:rgba(201,168,76,.03);border:1px solid rgba(201,168,76,.15);border-radius:4px;padding:1rem;text-align:center;}
+.chips{display:flex;gap:.45rem;justify-content:center;flex-wrap:wrap;margin-bottom:.75rem;}
+.chip{width:46px;height:46px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:'Cinzel',serif;font-size:.55rem;font-weight:700;color:white;text-shadow:0 1px 2px rgba(0,0,0,.5);border:2px dashed rgba(255,255,255,.3);outline:2px solid rgba(0,0,0,.3);transition:all .15s;box-shadow:0 3px 7px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,.2);user-select:none;}
+.chip:hover{transform:translateY(-3px) scale(1.06);}
+.chip.c5{background:radial-gradient(circle,#e74c3c,#c0392b);}
+.chip.c10{background:radial-gradient(circle,#3498db,#2980b9);}
+.chip.c25{background:radial-gradient(circle,#2ecc71,#27ae60);}
+.chip.c100{background:radial-gradient(circle,#666,#1a1a1a);}
+.chip.c500{background:radial-gradient(circle,#9b59b6,#6c3483);}
+.bet-display{font-family:'Cinzel',serif;font-size:1.6rem;color:var(--gold);margin:.3rem 0;}
+.bet-display small{font-size:.62rem;color:var(--text-dim);display:block;letter-spacing:.15em;}
+
+/* ── ACTIONS ── */
+.actions{display:flex;gap:.55rem;flex-wrap:wrap;justify-content:center;margin-top:.8rem;}
+.actions .btn{width:auto;flex:1;min-width:90px;}
+
+/* ── HEADER ── */
+.game-header{display:flex;justify-content:space-between;align-items:center;width:100%;margin-bottom:.6rem;flex-wrap:wrap;gap:.5rem;}
+.game-header .logo-sm{font-family:'Cinzel',serif;font-size:1rem;color:var(--gold);letter-spacing:.2em;}
+.balance-hud{font-family:'Cormorant Garamond',serif;font-size:1.3rem;color:var(--gold);}
+.balance-hud small{font-size:.65rem;color:var(--text-dim);letter-spacing:.1em;font-family:'Raleway',sans-serif;margin-right:.25rem;}
+.code-hud{font-family:'Cinzel',serif;font-size:.65rem;color:var(--text-dim);letter-spacing:.15em;cursor:pointer;}
+.code-hud span{color:var(--gold);}
+
+/* ── NOTIF ── */
+.notif{position:fixed;bottom:2rem;left:50%;transform:translateX(-50%) translateY(80px);background:rgba(10,31,20,.97);border:1px solid var(--gold);color:var(--gold);font-family:'Cinzel',serif;font-size:.8rem;letter-spacing:.1em;padding:.6rem 1.5rem;border-radius:2px;z-index:300;transition:transform .35s cubic-bezier(.34,1.56,.64,1);white-space:nowrap;box-shadow:0 4px 20px rgba(0,0,0,.4);}
+.notif.show{transform:translateX(-50%) translateY(0);}
+
+/* ── ERROR ── */
+.error-msg{color:#e74c3c;font-size:.72rem;letter-spacing:.08em;min-height:1.2rem;font-family:'Raleway',sans-serif;}
+
+/* ── RESULT BADGE ── */
+.res-win{color:var(--gold-light);font-weight:600;}
+.res-lose{color:#e74c3c;}
+.res-push{color:#95a5a6;}
+.res-blackjack{color:#2ecc71;}
+.res-bust{color:#e74c3c;opacity:.7;}
+
+/* SOLO LINK */
+.solo-link{font-size:.65rem;color:var(--text-dim);letter-spacing:.12em;margin-top:.5rem;}
+.solo-link a{color:var(--gold);text-decoration:none;}
+.solo-link a:hover{text-decoration:underline;}
+</style>
+</head>
+<body>
+
+<!-- ══ SCREEN 1 : ACCUEIL ══ -->
+<div id="s-home" class="screen active">
+  <div class="logo">ROYAL VELVET</div>
+  <div class="subtitle">Casino Privé — Multijoueur</div>
+  <div class="divider"></div>
+
+  <div class="panel">
+    <div class="panel-title">Rejoindre / Créer une table</div>
+    <div class="field">
+      <label>Votre prénom</label>
+      <input id="inp-name" type="text" placeholder="Ex : Sophie" maxlength="20" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Solde de départ</label>
+      <input id="inp-balance" type="number" value="1000" min="100" max="100000">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:.6rem;margin-top:.4rem;">
+      <button class="btn btn-gold" onclick="doCreate()">✦ CRÉER UNE TABLE PRIVÉE</button>
+      <div class="or">OU</div>
+      <div style="display:flex;gap:.5rem;">
+        <input id="inp-code" type="text" placeholder="Code de la table" maxlength="4" autocomplete="off"
+          style="flex:1;background:rgba(0,0,0,.4);border:1px solid rgba(201,168,76,.3);border-radius:3px;color:var(--gold);font-family:'Cinzel',serif;font-size:1.1rem;padding:.5rem .8rem;outline:none;letter-spacing:.3em;text-align:center;text-transform:uppercase;">
+        <button class="btn btn-outline btn-sm" onclick="doJoin()">REJOINDRE</button>
+      </div>
+      <div class="error-msg" id="home-err"></div>
+    </div>
+  </div>
+  <div class="solo-link">Mode solo : <a href="/solo.html">jouer seul</a></div>
+</div>
+
+<!-- ══ SCREEN 2 : LOBBY ══ -->
+<div id="s-lobby" class="screen">
+  <div class="logo" style="font-size:2rem;">ROYAL VELVET</div>
+  <div class="divider"></div>
+
+  <div class="panel">
+    <div class="panel-title">Code de votre table</div>
+    <div class="code-box" id="room-code-display" onclick="copyCode()" title="Cliquer pour copier">----</div>
+    <div class="code-copy-hint">Cliquez pour copier — partagez ce code à vos amis</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Joueurs à table</div>
+    <div class="players-list" id="lobby-players"></div>
+  </div>
+
+  <div id="lobby-host-actions" style="display:none;width:100%;flex-direction:column;gap:.6rem;">
+    <button class="btn btn-gold" onclick="startBetting()">▶ LANCER LA PARTIE</button>
+  </div>
+  <div id="lobby-guest-msg" style="display:none;font-family:'Cormorant Garamond',serif;color:var(--text-dim);font-size:.9rem;letter-spacing:.15em;">
+    En attente que l'hôte lance la partie...
+  </div>
+  <button class="btn btn-outline btn-sm" onclick="leaveRoom()" style="width:auto;">Quitter la table</button>
+</div>
+
+<!-- ══ SCREEN 3 : BETTING ══ -->
+<div id="s-betting" class="screen">
+  <div style="font-family:'Cinzel',serif;font-size:.75rem;color:var(--text-dim);letter-spacing:.3em;">TABLE <span id="bet-code">----</span></div>
+  <div class="divider" style="width:120px;"></div>
+  <div style="font-family:'Cormorant Garamond',serif;color:var(--text-dim);font-size:1rem;letter-spacing:.2em;">Placez votre mise</div>
+
+  <div class="panel">
+    <div class="chips">
+      <div class="chip c5"   onclick="addBet(5)">5</div>
+      <div class="chip c10"  onclick="addBet(10)">10</div>
+      <div class="chip c25"  onclick="addBet(25)">25</div>
+      <div class="chip c100" onclick="addBet(100)">100</div>
+      <div class="chip c500" onclick="addBet(500)">500</div>
+    </div>
+    <div class="bet-display"><small>MISE</small><span id="bet-amount">0 $</span></div>
+    <div class="btn-row">
+      <button class="btn btn-outline" onclick="clearBet()">Effacer</button>
+      <button class="btn btn-gold"    onclick="confirmBet()" id="btn-confirm-bet">CONFIRMER</button>
+    </div>
+  </div>
+
+  <div class="panel" style="padding:1rem;">
+    <div class="panel-title" style="margin-bottom:.7rem;">Statut des joueurs</div>
+    <div class="players-list" id="betting-players"></div>
+  </div>
+</div>
+
+<!-- ══ SCREEN 4 : JEU ══ -->
+<div id="game-screen" class="screen">
+  <div class="game-header">
+    <div class="logo-sm">ROYAL VELVET</div>
+    <div class="code-hud" onclick="copyCode()">TABLE <span id="hud-code">----</span></div>
+    <div class="balance-hud"><small>SOLDE</small><span id="hud-balance">1 000 $</span></div>
+  </div>
+
+  <div class="table-wrap">
+    <div class="sec-label">CROUPIER</div>
+    <div class="cards-row" id="dealer-cards"></div>
+    <div class="score-badge" id="dealer-score">—</div>
+    <hr class="bj-divider">
+    <div class="msg-box" id="game-msg"><span class="msg-info">—</span></div>
+    <hr class="bj-divider">
+  </div>
+
+  <div class="mp-players" id="mp-players-row"></div>
+
+  <!-- My controls -->
+  <div id="my-controls" style="width:100%;">
+    <div class="bet-section" id="my-bet-info" style="display:none;">
+      <small style="font-family:'Raleway',sans-serif;font-size:.6rem;color:var(--text-dim);letter-spacing:.2em;text-transform:uppercase;">Votre mise</small>
+      <div style="font-family:'Cinzel',serif;font-size:1.4rem;color:var(--gold);" id="game-bet-display">—</div>
+    </div>
+    <div class="actions" id="game-actions" style="display:none;">
+      <button class="btn btn-outline" onclick="doHit()">TIRER</button>
+      <button class="btn btn-outline" onclick="doStand()">RESTER</button>
+      <button class="btn btn-outline" onclick="doDouble()" id="btn-double">DOUBLER</button>
+    </div>
+  </div>
+
+  <div id="game-host-result-btn" style="display:none;width:100%;">
+    <button class="btn btn-gold" onclick="newRound()">↺ NOUVELLE PARTIE</button>
+  </div>
+</div>
+
+<div class="notif" id="notif"></div>
+
+<script>
+// ============================================================
+// CLIENT
+// ============================================================
+const socket = io();
+let myId      = null;
+let myName    = '';
+let myBalance = 1000;
+let roomCode  = null;
+let isHost    = false;
+let currentBet = 0;
+let lastState  = null;
+
+const G  = id => document.getElementById(id);
+const fmt = v  => Math.floor(v).toLocaleString('fr-FR') + ' $';
+
+socket.on('connect', () => { myId = socket.id; });
+
+// ── SCREENS ──────────────────────────────────────────────────
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  G(id).classList.add('active');
+}
+
+// ── NOTIF ────────────────────────────────────────────────────
+function notif(msg) {
+  const n = G('notif');
+  n.textContent = msg;
+  n.classList.add('show');
+  setTimeout(() => n.classList.remove('show'), 2800);
+}
+
+// ── COPY CODE ─────────────────────────────────────────────────
+function copyCode() {
+  if (!roomCode) return;
+  navigator.clipboard?.writeText(roomCode).then(() => notif('Code copié : ' + roomCode));
+}
+
+// ── HOME ACTIONS ─────────────────────────────────────────────
+function getName() { return G('inp-name').value.trim() || 'Joueur'; }
+function getBalance() { return parseInt(G('inp-balance').value) || 1000; }
+
+function doCreate() {
+  G('home-err').textContent = '';
+  myName    = getName();
+  myBalance = getBalance();
+  socket.emit('create-room', { name: myName, balance: myBalance }, res => {
+    if (!res.ok) { G('home-err').textContent = res.error; return; }
+    roomCode = res.code;
+    isHost   = true;
+    enterLobby();
+  });
+}
+
+function doJoin() {
+  G('home-err').textContent = '';
+  const code = G('inp-code').value.trim().toUpperCase();
+  if (code.length !== 4) { G('home-err').textContent = 'Code à 4 caractères'; return; }
+  myName    = getName();
+  myBalance = getBalance();
+  socket.emit('join-room', { code, name: myName, balance: myBalance }, res => {
+    if (!res.ok) { G('home-err').textContent = res.error; return; }
+    roomCode = res.code;
+    isHost   = false;
+    enterLobby();
+  });
+}
+
+function enterLobby() {
+  G('room-code-display').textContent = roomCode;
+  G('bet-code').textContent = roomCode;
+  G('hud-code').textContent  = roomCode;
+  showScreen('s-lobby');
+}
+
+// ── LOBBY ACTIONS ─────────────────────────────────────────────
+function startBetting() {
+  socket.emit('start-betting');
+}
+
+function leaveRoom() {
+  socket.emit('leave-room');
+  roomCode = null;
+  isHost   = false;
+  showScreen('s-home');
+}
+
+// ── BETTING ───────────────────────────────────────────────────
+function addBet(v) {
+  if (currentBet + v > myBalance) { notif('Solde insuffisant'); return; }
+  currentBet += v;
+  G('bet-amount').textContent = fmt(currentBet);
+}
+function clearBet() { currentBet = 0; G('bet-amount').textContent = '0 $'; }
+function confirmBet() {
+  if (currentBet === 0) { notif('Placez une mise'); return; }
+  socket.emit('place-bet', { amount: currentBet });
+  G('btn-confirm-bet').disabled = true;
+  notif('Mise confirmée : ' + fmt(currentBet));
+}
+
+// ── GAME ACTIONS ──────────────────────────────────────────────
+function doHit()    { socket.emit('hit'); }
+function doStand()  { socket.emit('stand'); }
+function doDouble() { socket.emit('double'); }
+function newRound() { socket.emit('new-round'); }
+
+// ── RENDER STATE ──────────────────────────────────────────────
+socket.on('game-state', state => {
+  lastState = state;
+  const me = state.players.find(p => p.id === myId);
+  if (me) { myBalance = me.balance; G('hud-balance').textContent = fmt(myBalance); }
+
+  if (state.phase === 'lobby') {
+    renderLobby(state);
+    showScreen('s-lobby');
+  } else if (state.phase === 'betting') {
+    renderBetting(state);
+    showScreen('s-betting');
+  } else if (['playing','dealer','result'].includes(state.phase)) {
+    renderGame(state);
+    showScreen('game-screen');
+  }
+});
+
+function renderLobby(state) {
+  const list = G('lobby-players');
+  list.innerHTML = state.players.map(p => {
+    const me   = p.id === myId ? ' (vous)' : '';
+    const host = state.players[0]?.id === p.id ? '<span class="player-badge">HÔTE</span>' : '';
+    return `<div class="player-row">
+      <div><span class="player-name">${esc(p.name)}${me}</span> ${host}</div>
+      <span class="player-status st-waiting">EN ATTENTE</span>
+    </div>`;
+  }).join('');
+
+  if (isHost) {
+    G('lobby-host-actions').style.display = 'flex';
+    G('lobby-guest-msg').style.display    = 'none';
+  } else {
+    G('lobby-host-actions').style.display = 'none';
+    G('lobby-guest-msg').style.display    = 'block';
+  }
+}
+
+function renderBetting(state) {
+  currentBet = 0;
+  G('bet-amount').textContent = '0 $';
+  G('btn-confirm-bet').disabled = false;
+
+  const list = G('betting-players');
+  list.innerHTML = state.players.map(p => {
+    const ready = p.status === 'ready';
+    return `<div class="player-row">
+      <span class="player-name">${esc(p.name)}</span>
+      <span class="player-status ${ready ? 'st-ready' : 'st-waiting'}">${ready ? 'PRÊT ✓' : 'EN ATTENTE'}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderGame(state) {
+  // Dealer
+  const dc = G('dealer-cards');
+  dc.innerHTML = '';
+  state.dealerHand.forEach((c, i) => dc.appendChild(mkCard(c, c.value === '?')));
+  G('dealer-score').textContent = state.dealerTotal;
+
+  // Message
+  const msgEl = G('game-msg');
+  const isResult = state.phase === 'result';
+  msgEl.innerHTML = `<span class="msg-info">${esc(state.message || '—')}</span>`;
+
+  // My bet display
+  const me = state.players.find(p => p.id === myId);
+  if (me && me.bet > 0) {
+    G('my-bet-info').style.display = 'block';
+    G('game-bet-display').textContent = fmt(me.bet);
+  }
+
+  // Actions
+  const isMyTurn = state.players[state.currentPlayerIdx]?.id === myId && state.phase === 'playing';
+  G('game-actions').style.display = isMyTurn ? 'flex' : 'none';
+  if (isMyTurn && me) {
+    G('btn-double').disabled = me.hand.length !== 2 || me.bet > me.balance;
+  }
+
+  // Result / new round btn
+  G('game-host-result-btn').style.display = (isResult && isHost) ? 'block' : 'none';
+
+  // Players row
+  const row = G('mp-players-row');
+  row.innerHTML = '';
+  state.players.forEach((p, idx) => {
+    const isMe   = p.id === myId;
+    const active = state.currentPlayerIdx === idx && state.phase === 'playing';
+    const div = document.createElement('div');
+    div.className = 'mp-player' + (isMe ? ' is-me' : '') + (active ? ' active' : '') + (p.status === 'folded' ? ' busted' : '');
+
+    let resultHtml = '';
+    if (isResult && p.result) {
+      const cls = { win:'res-win', lose:'res-lose', push:'res-push', blackjack:'res-blackjack', bust:'res-bust' }[p.result] || '';
+      const lbl = { win:'GAGNÉ !', lose:'PERDU', push:'ÉGALITÉ', blackjack:'BLACKJACK !', bust:'BUST', folded:'COUCHÉ' }[p.result] || p.result;
+      const gain = p.gain > 0 ? ` +${fmt(p.gain)}` : '';
+      resultHtml = `<div class="mp-presult ${cls}">${lbl}${gain}</div>`;
+    }
+
+    div.innerHTML = `
+      <div class="mp-pname">${esc(p.name)}${isMe ? ' ●' : ''}</div>
+      <div class="mp-pstack">${fmt(p.balance)}</div>
+      <div class="mp-pcards">${p.hand.map(c => mkCardHTML(c)).join('')}</div>
+      <div class="mp-pbet">${p.bet > 0 ? 'Mise : ' + fmt(p.bet) : ''}</div>
+      <div class="score-badge" style="font-size:.72rem;padding:.1rem .55rem;">${p.hand.length ? p.total : '—'}</div>
+      ${resultHtml}
+    `;
+    row.appendChild(div);
+  });
+}
+
+// ── CARDS ─────────────────────────────────────────────────────
+function mkCard(c, hidden = false) {
+  const el = document.createElement('div');
+  const red = ['♥','♦'].includes(c.suit);
+  el.className = 'card' + (hidden ? ' hidden' : (red ? ' red' : ' black'));
+  if (!hidden) {
+    el.innerHTML = `<div class="top">${c.value}<br>${c.suit}</div><div class="mid">${c.suit}</div><div class="bot">${c.value}<br>${c.suit}</div>`;
+  }
+  return el;
+}
+
+function mkCardHTML(c) {
+  if (!c || !c.value) return '<div style="width:50px;height:73px;border:2px dashed rgba(201,168,76,.15);border-radius:6px;opacity:.25;display:inline-block;"></div>';
+  const hidden = c.value === '?';
+  const red = ['♥','♦'].includes(c.suit);
+  const cls = 'card' + (hidden ? ' hidden' : (red ? ' red' : ' black'));
+  const inner = hidden ? '' : `<div class="top">${c.value}<br>${c.suit}</div><div class="mid">${c.suit}</div><div class="bot">${c.value}<br>${c.suit}</div>`;
+  return `<div class="${cls}">${inner}</div>`;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+// ── INIT ─────────────────────────────────────────────────────
+G('inp-code').addEventListener('input', e => {
+  e.target.value = e.target.value.toUpperCase();
+});
+G('inp-code').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doJoin();
+});
+G('inp-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') G('inp-code').value ? doJoin() : doCreate();
+});
+</script>
+</body>
+</html>
